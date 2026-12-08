@@ -20,17 +20,14 @@ public sealed class VeadotubeEventHub
         where TPayload : class, IVeadotubeEvent<TPayload>
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return OnCore(
-            TPayload.EventName,
-            json =>
+        return OnCore(TPayload.EventName, json =>
+        {
+            TPayload? typed = json.Deserialize(TPayload.JsonTypeInfo);
+            if (typed is not null)
             {
-                TPayload? typed = json.Deserialize(TPayload.JsonTypeInfo);
-                if (typed is not null)
-                {
-                    handler(typed);
-                }
+                handler(typed);
             }
-        );
+        });
     }
 
     internal void Dispatch(string eventName, JsonElement payload)

@@ -24,8 +24,9 @@ public static class VeadotubeServiceCollectionExtensions
         }
         services.TryAddSingleton(sp =>
         {
-            VeadotubeClientOptions options =
-                sp.GetService<IOptions<VeadotubeClientOptions>>()?.Value
+            VeadotubeClientOptions options = sp.GetService<
+                IOptions<VeadotubeClientOptions>
+            >()?.Value
                 ?? new VeadotubeClientOptions();
             ILogger<VeadotubeClient>? logger = sp.GetService<ILogger<VeadotubeClient>>();
             return new VeadotubeClient(options, logger);
