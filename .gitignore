@@ -6,3 +6,4 @@ obj/
 nuget/
 *.nupkg
 *.snupkg
+[Tt]est[Rr]esults/
