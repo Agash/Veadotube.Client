@@ -1,6 +1,6 @@
 # Veadotube.Client
 
-Modern .NET 10 / C# 14 client library for the [veadotube](https://veado.tube) WebSocket API. AOT-friendly, `System.Text.Json` source-generated, fully typed, no `JObject` / `dynamic` anywhere.
+Modern .NET 11 / C# 15 client library for the [veadotube](https://veado.tube) WebSocket API. AOT-friendly, `System.Text.Json` source-generated, fully typed, no `JObject` / `dynamic` anywhere.
 
 Supports the documented [`nodes` channel](https://veado.tube/docs/tech/api/nodes/) and [`instance` channel](https://veado.tube/docs/tech/api/instance/) for veadotube mini and veadotube. Instance auto-discovery reads the `~/.veadotube/instances/` drop directory across Windows, Linux, and macOS.
 
