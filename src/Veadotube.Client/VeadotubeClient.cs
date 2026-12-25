@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -62,7 +63,7 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
         _ws = new ClientWebSocket();
         try
         {
-            await _ws.ConnectAsync(_options.Endpoint, ct).ConfigureAwait(false);
+            await _ws.ConnectAsync(_options.NamedEndpoint, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
             when (ex
@@ -140,14 +141,17 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
     public async Task<InstanceInfoResponse> GetInstanceInfoAsync(CancellationToken ct = default)
     {
         string key = $"{VeadotubeApi.InstanceChannel}.info";
-        Task<JsonElement> waiter = RegisterWaiter(key);
-        await SendInstanceAsync(
-                new InstanceInfoRequest(),
-                VeadotubeJsonContext.Default.InstanceInfoRequest,
+        JsonElement raw = await RequestAsync(
+                key,
+                () =>
+                    SendInstanceAsync(
+                        new InstanceInfoRequest(),
+                        VeadotubeJsonContext.Default.InstanceInfoRequest,
+                        ct
+                    ),
                 ct
             )
             .ConfigureAwait(false);
-        JsonElement raw = await AwaitWithTimeout(waiter, ct).ConfigureAwait(false);
         return raw.Deserialize(VeadotubeJsonContext.Default.InstanceInfoResponse)
             ?? throw new VeadotubeException("Empty instance info response.");
     }
@@ -158,14 +162,17 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
     public async Task<NodeListResponse> GetNodesAsync(CancellationToken ct = default)
     {
         string key = $"{VeadotubeApi.NodesChannel}.list";
-        Task<JsonElement> waiter = RegisterWaiter(key);
-        await SendNodesAsync(
-                new NodeListRequest(),
-                VeadotubeJsonContext.Default.NodeListRequest,
+        JsonElement raw = await RequestAsync(
+                key,
+                () =>
+                    SendNodesAsync(
+                        new NodeListRequest(),
+                        VeadotubeJsonContext.Default.NodeListRequest,
+                        ct
+                    ),
                 ct
             )
             .ConfigureAwait(false);
-        JsonElement raw = await AwaitWithTimeout(waiter, ct).ConfigureAwait(false);
         return raw.Deserialize(VeadotubeJsonContext.Default.NodeListResponse)
             ?? throw new VeadotubeException("Empty node-list response.");
     }
@@ -232,10 +239,12 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
         where TRequest : notnull
     {
         string key = $"{VeadotubeApi.NodesChannel}.{nodeType}.{nodeId}.{expectedInnerEvent}";
-        Task<JsonElement> waiter = RegisterWaiter(key);
-        await SendNodePayloadAsync(nodeType, nodeId, payload, requestInfo, ct)
+        JsonElement raw = await RequestAsync(
+                key,
+                () => SendNodePayloadAsync(nodeType, nodeId, payload, requestInfo, ct),
+                ct
+            )
             .ConfigureAwait(false);
-        JsonElement raw = await AwaitWithTimeout(waiter, ct).ConfigureAwait(false);
         return raw.Deserialize(responseInfo)
             ?? throw new VeadotubeException("Empty response payload.");
     }
@@ -287,12 +296,13 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
     {
         EnsureConnected();
         using MemoryStream buffer = new();
+        // A message is the channel's id, a colon and the content as JSON: nodes:{"event":"list"}.
+        // https://veado.tube/docs/tech/api/
+        buffer.Write(Encoding.UTF8.GetBytes(channel));
+        buffer.WriteByte((byte)':');
         await using (Utf8JsonWriter writer = new(buffer))
         {
-            writer.WriteStartObject();
-            writer.WritePropertyName(channel);
             payload.WriteTo(writer);
-            writer.WriteEndObject();
         }
 
         ArraySegment<byte> bytes = new(buffer.GetBuffer(), 0, (int)buffer.Length);
@@ -349,11 +359,7 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
 
                 try
                 {
-                    JsonDocument doc = JsonDocument.Parse(
-                        pending.GetBuffer().AsMemory(0, (int)pending.Length)
-                    );
-                    DispatchMessage(doc.RootElement);
-                    doc.Dispose();
+                    DispatchMessage(pending.GetBuffer().AsSpan(0, (int)pending.Length));
                 }
                 catch (JsonException ex)
                 {
@@ -367,6 +373,7 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
         }
         finally
         {
+            FailPending();
             try
             {
                 Disconnected?.Invoke(this, EventArgs.Empty);
@@ -377,20 +384,30 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
         }
     }
 
-    private void DispatchMessage(JsonElement root)
+    private void DispatchMessage(ReadOnlySpan<byte> message)
     {
-        if (root.ValueKind != JsonValueKind.Object)
+        int colon = message.IndexOf((byte)':');
+        if (colon < 0)
         {
             return;
         }
 
-        if (root.TryGetProperty(VeadotubeApi.NodesChannel, out JsonElement nodesBody))
+        Action<JsonElement>? dispatch = Encoding.UTF8.GetString(message[..colon]).Trim() switch
         {
-            DispatchNodesMessage(nodesBody);
+            VeadotubeApi.NodesChannel => DispatchNodesMessage,
+            VeadotubeApi.InstanceChannel => DispatchInstanceMessage,
+            _ => null,
+        };
+        if (dispatch is null)
+        {
+            return;
         }
-        else if (root.TryGetProperty(VeadotubeApi.InstanceChannel, out JsonElement instanceBody))
+
+        // The element owns its data: whoever waits for a reply reads it after the receive loop has moved on.
+        JsonElement body = JsonElement.Parse(message[(colon + 1)..]);
+        if (body.ValueKind is JsonValueKind.Object)
         {
-            DispatchInstanceMessage(instanceBody);
+            dispatch(body);
         }
     }
 
@@ -441,46 +458,64 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
         Resolve($"{VeadotubeApi.NodesChannel}.{evt}", body);
     }
 
-    private Task<JsonElement> RegisterWaiter(string key)
+    private async Task<JsonElement> RequestAsync(string key, Func<Task> send, CancellationToken ct)
     {
-        TaskCompletionSource<JsonElement> tcs = new(
+        TaskCompletionSource<JsonElement> reply = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
-        ConcurrentQueue<TaskCompletionSource<JsonElement>> queue = _pending.GetOrAdd(
-            key,
-            _ => new ConcurrentQueue<TaskCompletionSource<JsonElement>>()
-        );
-        queue.Enqueue(tcs);
-        return tcs.Task;
+        _pending
+            .GetOrAdd(key, static _ => new ConcurrentQueue<TaskCompletionSource<JsonElement>>())
+            .Enqueue(reply);
+        try
+        {
+            await send().ConfigureAwait(false);
+            return await reply.Task.WaitAsync(_options.RequestTimeout, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new VeadotubeException(
+                $"Timed out after {_options.RequestTimeout.TotalSeconds:0.#}s waiting for a veadotube response.",
+                ex
+            );
+        }
+        finally
+        {
+            // A request that was given up must not take the reply to the next one.
+            _ = reply.TrySetCanceled(CancellationToken.None);
+        }
     }
 
     private void Resolve(string key, JsonElement payload)
     {
         if (
-            _pending.TryGetValue(key, out ConcurrentQueue<TaskCompletionSource<JsonElement>>? queue)
-            && queue.TryDequeue(out TaskCompletionSource<JsonElement>? tcs)
+            !_pending.TryGetValue(
+                key,
+                out ConcurrentQueue<TaskCompletionSource<JsonElement>>? waiting
+            )
         )
         {
-            _ = tcs.TrySetResult(payload);
+            return;
+        }
+
+        while (waiting.TryDequeue(out TaskCompletionSource<JsonElement>? reply))
+        {
+            if (reply.TrySetResult(payload))
+            {
+                return;
+            }
         }
     }
 
-    private async Task<JsonElement> AwaitWithTimeout(Task<JsonElement> waiter, CancellationToken ct)
+    private void FailPending()
     {
-        using CancellationTokenSource timeoutCts = new(_options.RequestTimeout);
-        using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
-            ct,
-            timeoutCts.Token
-        );
-        try
+        foreach (ConcurrentQueue<TaskCompletionSource<JsonElement>> waiting in _pending.Values)
         {
-            return await waiter.WaitAsync(linkedCts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
-        {
-            throw new VeadotubeException(
-                $"Timed out after {_options.RequestTimeout.TotalSeconds:0.#}s waiting for a veadotube response."
-            );
+            while (waiting.TryDequeue(out TaskCompletionSource<JsonElement>? reply))
+            {
+                _ = reply.TrySetException(
+                    new VeadotubeException("Connection closed before response arrived.")
+                );
+            }
         }
     }
 
@@ -511,20 +546,7 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
         }
         _loopCts = null;
         _receiveLoop = null;
-        foreach (
-            KeyValuePair<
-                string,
-                ConcurrentQueue<TaskCompletionSource<JsonElement>>
-            > entry in _pending
-        )
-        {
-            while (entry.Value.TryDequeue(out TaskCompletionSource<JsonElement>? tcs))
-            {
-                _ = tcs.TrySetException(
-                    new VeadotubeException("Connection closed before response arrived.")
-                );
-            }
-        }
+        FailPending();
         _pending.Clear();
     }
 

@@ -18,6 +18,6 @@ public static class VeadotubeApi
     /// <summary>The built-in node type for avatar state stacks (e.g. veadotube mini's <c>mini</c> node).</summary>
     public const string StateEventsNodeType = "stateEvents";
 
-    /// <summary>Recommended query-string parameter for tagging your client in the WebSocket URL.</summary>
+    /// <summary>Query-string parameter that names your client in the WebSocket URL; veadotube refuses unnamed clients.</summary>
     public const string NameQueryParameter = "n";
 }

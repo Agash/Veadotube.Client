@@ -50,28 +50,4 @@ namespace Veadotube.Client.Serialization;
 [JsonSerializable(typeof(NumberChangedEventPayload))]
 [JsonSerializable(typeof(StateChangedEventPayload))]
 [JsonSerializable(typeof(InstanceInfoEventPayload))]
-[JsonSerializable(typeof(NodeChannelMessage))]
-[JsonSerializable(typeof(InstanceChannelMessage))]
 public sealed partial class VeadotubeJsonContext : JsonSerializerContext;
-
-/// <summary>
-/// Top-level wrapper for any message sent or received on the <c>nodes</c> channel —
-/// i.e. <c>{"nodes": &lt;json&gt;}</c>.
-/// </summary>
-public sealed record NodeChannelMessage
-{
-    /// <summary>Payload sent over the <c>nodes</c> channel.</summary>
-    [JsonPropertyName(VeadotubeApi.NodesChannel)]
-    public JsonElement Nodes { get; init; }
-}
-
-/// <summary>
-/// Top-level wrapper for any message sent or received on the <c>instance</c> channel —
-/// i.e. <c>{"instance": &lt;json&gt;}</c>.
-/// </summary>
-public sealed record InstanceChannelMessage
-{
-    /// <summary>Payload sent over the <c>instance</c> channel.</summary>
-    [JsonPropertyName(VeadotubeApi.InstanceChannel)]
-    public JsonElement Instance { get; init; }
-}
