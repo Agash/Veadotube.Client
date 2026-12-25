@@ -26,6 +26,8 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
     > _pending = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
+    // The nodes of the last list, which every list message renews; null until the first one.
+    private volatile HashSet<(string Type, string Id)>? _nodes;
     private ClientWebSocket? _ws;
     private CancellationTokenSource? _loopCts;
     private Task? _receiveLoop;
@@ -60,6 +62,7 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
             return;
         }
 
+        _nodes = null;
         _ws = new ClientWebSocket();
         try
         {
@@ -238,18 +241,30 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
     )
         where TRequest : notnull
     {
+        await EnsureNodeAsync(nodeType, nodeId, ct).ConfigureAwait(false);
         string key = $"{VeadotubeApi.NodesChannel}.{nodeType}.{nodeId}.{expectedInnerEvent}";
-        JsonElement raw = await RequestAsync(
-                key,
-                () => SendNodePayloadAsync(nodeType, nodeId, payload, requestInfo, ct),
-                ct
-            )
-            .ConfigureAwait(false);
+        JsonElement raw;
+        try
+        {
+            raw = await RequestAsync(
+                    key,
+                    () => SendNodePayloadAsync(nodeType, nodeId, payload, requestInfo, ct),
+                    ct
+                )
+                .ConfigureAwait(false);
+        }
+        catch (VeadotubeException ex) when (ex.InnerException is TimeoutException)
+        {
+            // The node may have been removed since the list was read.
+            _nodes = null;
+            throw;
+        }
+
         return raw.Deserialize(responseInfo)
             ?? throw new VeadotubeException("Empty response payload.");
     }
 
-    internal Task SendNodePayloadAsync<TRequest>(
+    internal async Task SendNodePayloadAsync<TRequest>(
         string nodeType,
         string nodeId,
         TRequest payload,
@@ -258,6 +273,7 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
     )
         where TRequest : notnull
     {
+        await EnsureNodeAsync(nodeType, nodeId, ct).ConfigureAwait(false);
         JsonElement inner = JsonSerializer.SerializeToElement(payload, requestInfo);
         NodePayloadEnvelope envelope = new()
         {
@@ -265,7 +281,31 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
             Id = nodeId,
             Payload = inner,
         };
-        return SendNodesAsync(envelope, VeadotubeJsonContext.Default.NodePayloadEnvelope, ct);
+        await SendNodesAsync(envelope, VeadotubeJsonContext.Default.NodePayloadEnvelope, ct)
+            .ConfigureAwait(false);
+    }
+
+    // veadotube says nothing to a message for a node it does not have, so the node is looked up first.
+    private async Task EnsureNodeAsync(string nodeType, string nodeId, CancellationToken ct)
+    {
+        if (_nodes?.Contains((nodeType, nodeId)) == true)
+        {
+            return;
+        }
+
+        NodeListResponse nodes = await GetNodesAsync(ct).ConfigureAwait(false);
+        string[] ids =
+        [
+            .. nodes
+                .Entries.Where(entry =>
+                    string.Equals(entry.Type, nodeType, StringComparison.Ordinal)
+                )
+                .Select(static entry => entry.Id),
+        ];
+        if (!ids.Contains(nodeId, StringComparer.Ordinal))
+        {
+            throw new VeadotubeNodeNotFoundException(nodeType, nodeId, ids);
+        }
     }
 
     // ----- Send / receive ----------------------------------------------------
@@ -453,6 +493,14 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
             return;
         }
 
+        if (
+            string.Equals(evt, "list", StringComparison.Ordinal)
+            && body.Deserialize(VeadotubeJsonContext.Default.NodeListResponse) is { } nodes
+        )
+        {
+            _nodes = [.. nodes.Entries.Select(static entry => (entry.Type, entry.Id))];
+        }
+
         // Channel-level events (e.g. node-list "list", "listen", "unlisten").
         Events.Dispatch($"{VeadotubeApi.NodesChannel}.{evt}", body);
         Resolve($"{VeadotubeApi.NodesChannel}.{evt}", body);
@@ -546,6 +594,7 @@ public sealed partial class VeadotubeClient : IAsyncDisposable
         }
         _loopCts = null;
         _receiveLoop = null;
+        _nodes = null;
         FailPending();
         _pending.Clear();
     }

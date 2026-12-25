@@ -42,6 +42,11 @@ public sealed class RequestTests(TestContext testContext)
         for (int round = 0; round < 50; round++)
         {
             Task<StatePeekResponse> peek = client.States("mini").PeekAsync(Ct);
+            if (round == 0)
+            {
+                await AnswerNodesAsync(app);
+            }
+
             await app.ReceiveAsync(Ct);
             await app.SendAsync(State($"state-{round}"), Ct);
             await app.SendAsync(
@@ -59,12 +64,13 @@ public sealed class RequestTests(TestContext testContext)
     {
         using TestVeadotube app = TestVeadotube.Start();
         await using VeadotubeClient client = await app.ConnectAsync(TimeSpan.FromSeconds(2), Ct);
-        _ = await Assert.ThrowsExactlyAsync<VeadotubeException>(() =>
-            client.States("mini").PeekAsync(Ct)
-        );
+        Task<StatePeekResponse> unanswered = client.States("mini").PeekAsync(Ct);
+        await AnswerNodesAsync(app);
         await app.ReceiveAsync(Ct);
+        _ = await Assert.ThrowsExactlyAsync<VeadotubeException>(() => unanswered);
 
         Task<StatePeekResponse> peek = client.States("mini").PeekAsync(Ct);
+        await AnswerNodesAsync(app);
         await app.ReceiveAsync(Ct);
         await app.SendAsync(State("awake"), Ct);
 
@@ -78,10 +84,39 @@ public sealed class RequestTests(TestContext testContext)
         using TestVeadotube app = TestVeadotube.Start();
         await using VeadotubeClient client = await app.ConnectAsync(_long, Ct);
         Task<StatePeekResponse> peek = client.States("mini").PeekAsync(Ct);
+        await AnswerNodesAsync(app);
         await app.ReceiveAsync(Ct);
         await app.CloseAsync(Ct);
 
         _ = await Assert.ThrowsExactlyAsync<VeadotubeException>(() => peek);
+    }
+
+    [TestMethod]
+    [Timeout(15_000, CooperativeCancellation = true)]
+    [DataRow(true, DisplayName = "Read")]
+    [DataRow(false, DisplayName = "Change")]
+    public async Task Node_That_Does_Not_Exist_Is_Reported_At_Once(bool read)
+    {
+        using TestVeadotube app = TestVeadotube.Start();
+        await using VeadotubeClient client = await app.ConnectAsync(_long, Ct);
+        StateEventsNodeAccessor states = client.States("maxi");
+
+        Task call = read ? states.PeekAsync(Ct) : states.SetAsync("awake", Ct);
+        await AnswerNodesAsync(app);
+
+        VeadotubeNodeNotFoundException error =
+            await Assert.ThrowsExactlyAsync<VeadotubeNodeNotFoundException>(() => call);
+        Assert.AreEqual("maxi", error.NodeId);
+        Assert.AreEqual("mini", error.AvailableIds.Single());
+    }
+
+    private async Task AnswerNodesAsync(TestVeadotube app)
+    {
+        Assert.AreEqual("""nodes:{"event":"list"}""", await app.ReceiveAsync(Ct));
+        await app.SendAsync(
+            """nodes: {"event":"list","entries":[{"type":"stateEvents","id":"mini","name":"avatar state"}]}""",
+            Ct
+        );
     }
 
     private static string State(string id) =>

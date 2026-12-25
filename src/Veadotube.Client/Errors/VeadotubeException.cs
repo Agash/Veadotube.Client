@@ -1,7 +1,7 @@
 namespace Veadotube.Client.Errors;
 
 /// <summary>Raised when the veadotube WebSocket connection or protocol surfaces an error.</summary>
-public sealed class VeadotubeException : Exception
+public class VeadotubeException : Exception
 {
     /// <summary>Initialises a new instance with the supplied message.</summary>
     public VeadotubeException(string message)
