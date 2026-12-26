@@ -23,15 +23,7 @@ public sealed class BooleanNode
     public Task<bool?> GetAsync(CancellationToken ct = default)
     {
         VeadotubeSession session = _client.Session;
-        return session.AskAsync(
-            session.Booleans,
-            VeadotubeNodeTypes.Boolean,
-            Id,
-            Id,
-            new("get"),
-            VeadotubeJsonContext.Default.NodeCommand,
-            ct
-        );
+        return session.AskOptionalAsync(session.Booleans, VeadotubeNodeTypes.Boolean, Id, ct);
     }
 
     /// <summary>Sets its value.</summary>
@@ -60,7 +52,7 @@ public sealed class BooleanNode
     /// <summary>Follows its value.</summary>
     /// <param name="changed">
     /// Gets the value whenever veadotube sends it, also as the answer to <see cref="GetAsync"/>. The next message waits
-    /// until it returns.
+    /// until it returns. veadotube does not tell when the value is taken away.
     /// </param>
     /// <param name="ct">Cancels the start.</param>
     /// <returns>Ends the following when it is disposed. The end of the connection ends it too.</returns>

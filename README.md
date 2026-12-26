@@ -11,7 +11,7 @@ dotnet add package Veadotube.Client
 dotnet add package Veadotube.Client.DependencyInjection   # optional
 ```
 
-Turn on the WebSocket server in veadotube's settings first.
+veadotube's WebSocket server has to be on. veadotube mini turns it on by itself; the switch is in its settings.
 
 ## Use
 

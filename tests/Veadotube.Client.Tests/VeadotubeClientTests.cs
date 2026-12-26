@@ -77,6 +77,22 @@ public sealed class VeadotubeClientTests(TestContext testContext)
 
     [TestMethod]
     [Timeout(30_000, CooperativeCancellation = true)]
+    public async Task Get_ANodeWithoutAValueSaysNothing_IsNullAsync()
+    {
+        await using FakeVeadotube app = await FakeVeadotube.StartAsync(Ct);
+        await using VeadotubeClient client = await app.ConnectAsync(Ct);
+
+        Assert.IsNull(await client.Boolean().GetAsync(Ct));
+        Assert.IsNull(await client.Number("score").GetAsync(Ct));
+        _ = app.Answers(
+            FakeVeadotube.Sent("boolean", "mini", """{"event":"get"}"""),
+            FakeVeadotube.Payload("boolean", "mini", "true")
+        );
+        Assert.IsTrue(await client.Boolean().GetAsync(Ct));
+    }
+
+    [TestMethod]
+    [Timeout(30_000, CooperativeCancellation = true)]
     public async Task Boolean_Changes_AreSentAsDocumentedAsync()
     {
         await using FakeVeadotube app = await FakeVeadotube.StartAsync(Ct);
@@ -296,12 +312,13 @@ public sealed class VeadotubeClientTests(TestContext testContext)
     {
         await using FakeVeadotube app = await FakeVeadotube.StartAsync(Ct);
         await using VeadotubeClient client = await app.ConnectAsync(Ct);
-        TaskCompletionSource<ImmutableArray<VeadotubeNodeInfo>> seen = new();
+        var seen = Channel.CreateUnbounded<ImmutableArray<VeadotubeNodeInfo>>();
         await using IAsyncDisposable follower = await client.WatchNodesAsync(
-            nodes => seen.TrySetResult(nodes),
+            nodes => seen.Writer.TryWrite(nodes),
             Ct
         );
         Assert.StartsWith("""nodes:{"event":"listen","token":""", await app.ReceiveAsync(Ct));
+        Assert.HasCount(3, await seen.Reader.ReadAsync(Ct));
 
         await app.SendAsync(
             """nodes: {"event":"list","entries":[{"type":"number","id":"new"}]}""",
@@ -310,7 +327,7 @@ public sealed class VeadotubeClientTests(TestContext testContext)
 
         Assert.AreSequenceEqual(
             [new VeadotubeNodeInfo("number", "new", "new")],
-            await seen.Task.WaitAsync(Ct)
+            await seen.Reader.ReadAsync(Ct)
         );
         await client.Number("new").ClearAsync(Ct);
         await SentAsync(app, "number", "new", """{"event":"clear"}""");

@@ -82,16 +82,23 @@ internal sealed class VeadotubeSession : IAsyncDisposable
     public Task<ImmutableArray<VeadotubeNodeInfo>> GetNodesAsync(CancellationToken ct) =>
         _nodes.AskAsync(Whole, () => SendAsync(NodesChannel, new("list"), ct), ct);
 
-    public Task<IAsyncDisposable> WatchNodesAsync(
+    public async Task<IAsyncDisposable> WatchNodesAsync(
         Action<ImmutableArray<VeadotubeNodeInfo>> changed,
         CancellationToken ct
-    ) =>
-        _nodes.FollowAsync(
-            Whole,
-            changed,
-            (command, cancel) => SendAsync(NodesChannel, new(command, _token), cancel),
-            ct
-        );
+    )
+    {
+        IAsyncDisposable following = await _nodes
+            .FollowAsync(
+                Whole,
+                changed,
+                (command, cancel) => SendAsync(NodesChannel, new(command, _token), cancel),
+                ct
+            )
+            .ConfigureAwait(false);
+        // Unlike a node, which sends its value to who starts to follow it, the list comes only when it changes.
+        _ = await GetNodesAsync(ct).ConfigureAwait(false);
+        return following;
+    }
 
     /// <summary>Asks a node for a value.</summary>
     public async Task<TValue> AskAsync<TKey, TValue, TCommand>(
@@ -120,6 +127,50 @@ internal sealed class VeadotubeSession : IAsyncDisposable
             // The node may have been removed since the nodes were listed.
             _known = null;
             throw;
+        }
+    }
+
+    /// <summary>Asks a node for a value it may not have.</summary>
+    public async Task<TValue?> AskOptionalAsync<TValue>(
+        Feed<string, TValue?> feed,
+        string nodeType,
+        string nodeId,
+        CancellationToken ct
+    )
+    {
+        await EnsureNodeAsync(nodeType, nodeId, ct).ConfigureAwait(false);
+        using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task<TValue?> value = AskAsync(
+            feed,
+            nodeType,
+            nodeId,
+            nodeId,
+            new("get"),
+            VeadotubeJsonContext.Default.NodeCommand,
+            giveUp.Token
+        );
+
+        // A node without a value sends nothing, where the documentation promises an empty object. veadotube always tells
+        // about itself, and in order: what has not come before that does not come. Asked twice, as some kinds of node
+        // answer a message later than the instance does.
+        for (int i = 0; i < 2 && !value.IsCompleted; i++)
+        {
+            _ = await GetInstanceAsync(ct).ConfigureAwait(false);
+        }
+
+        if (!value.IsCompleted)
+        {
+            await giveUp.CancelAsync().ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await value.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Deliberately not logged: the node has no value.
+            return default;
         }
     }
 

@@ -24,6 +24,9 @@ internal sealed class FakeVeadotube : IAsyncDisposable
               {"type":"stateEvents","id":"mini","name":"avatar state"},
               {"type":"number","id":"score","name":"Score"}]}
             """,
+        ["""instance:{"event":"info"}"""] = """
+            instance: {"event":"info","name":"fake","id":"mini-1-1","version":"2.2","language":"en","server":"127.0.0.1:1"}
+            """,
     };
     private readonly Channel<string> _messages = Channel.CreateUnbounded<string>();
     private readonly Channel<WebSocket> _sockets = Channel.CreateUnbounded<WebSocket>();
@@ -43,8 +46,11 @@ internal sealed class FakeVeadotube : IAsyncDisposable
 
     public string? ClientName { get; private set; }
 
-    /// <summary>Gets or sets the answer to an HTTP request: the result header and the text.</summary>
-    public (string Result, string Text) CommandAnswer { get; set; } = ("Success", string.Empty);
+    /// <summary>Gets or sets the answer to a command: whether it worked, and the text.</summary>
+    public (bool Works, string Text) CommandAnswer { get; set; } = (true, string.Empty);
+
+    /// <summary>Gets or sets a value indicating whether the result header is the wrong way round.</summary>
+    public bool SwapsResults { get; set; }
 
     /// <summary>Gets the query of the last HTTP request.</summary>
     public string? Command { get; private set; }
@@ -122,8 +128,10 @@ internal sealed class FakeVeadotube : IAsyncDisposable
         if (!context.WebSockets.IsWebSocketRequest)
         {
             Command = context.Request.QueryString.Value;
-            context.Response.Headers["Veadotube-Command"] = CommandAnswer.Result;
-            await context.Response.WriteAsync(CommandAnswer.Text, _stop.Token);
+            (bool works, string text) = Command is "?cmd0=instance" ? (true, "{}") : CommandAnswer;
+            context.Response.Headers["Veadotube-Command"] =
+                works == SwapsResults ? "Error" : "Success";
+            await context.Response.WriteAsync(text, _stop.Token);
             return;
         }
 

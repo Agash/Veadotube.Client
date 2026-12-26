@@ -19,6 +19,10 @@ public sealed class VeadotubeCommands(HttpClient http, Uri endpoint)
         Scheme = endpoint.Scheme is "wss" or "https" ? Uri.UriSchemeHttps : Uri.UriSchemeHttp,
     }.Uri;
 
+    // The documentation says the header is Success or Error, and veadotube mini 2.2 has the two the wrong way round.
+    // What it says of a command that cannot fail tells which one means success.
+    private string? _success;
+
     /// <summary>Runs a command.</summary>
     /// <param name="command">
     /// Its words, such as <c>["nodes", "stateEvents", "mini", "push", "happy"]</c>.
@@ -33,19 +37,14 @@ public sealed class VeadotubeCommands(HttpClient http, Uri endpoint)
         ArgumentOutOfRangeException.ThrowIfZero(words.Length, nameof(command));
         try
         {
-            using HttpResponseMessage response = await _http
-                .GetAsync(Address(words), ct)
-                .ConfigureAwait(false);
-            string answer = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return
-                response.IsSuccessStatusCode
-                && (
-                    !response.Headers.TryGetValues(ResultHeader, out IEnumerable<string>? results)
-                    || results.Contains("Success", StringComparer.OrdinalIgnoreCase)
-                )
-                ? answer.TrimEnd('\r', '\n')
+            string success = _success ??= (
+                await AskAsync(["instance"], ct).ConfigureAwait(false)
+            ).Result;
+            (string result, string answer) = await AskAsync(words, ct).ConfigureAwait(false);
+            return result.Equals(success, StringComparison.Ordinal)
+                ? answer
                 : throw new VeadotubeException(
-                    $"veadotube refused '{string.Join(' ', words)}': {answer.Trim()}"
+                    $"veadotube refused '{string.Join(' ', words)}': {answer}"
                 );
         }
         catch (HttpRequestException ex)
@@ -55,6 +54,26 @@ public sealed class VeadotubeCommands(HttpClient http, Uri endpoint)
                 ex
             );
         }
+    }
+
+    private async Task<(string Result, string Answer)> AskAsync(
+        string[] words,
+        CancellationToken ct
+    )
+    {
+        using HttpResponseMessage response = await _http
+            .GetAsync(Address(words), ct)
+            .ConfigureAwait(false);
+        return response.IsSuccessStatusCode
+            ? (
+                response.Headers.TryGetValues(ResultHeader, out IEnumerable<string>? results)
+                    ? string.Join(',', results)
+                    : string.Empty,
+                (await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false)).TrimEnd()
+            )
+            : throw new VeadotubeException(
+                $"veadotube does not know '{string.Join(' ', words)}' ({response.StatusCode})."
+            );
     }
 
     private Uri Address(string[] words)

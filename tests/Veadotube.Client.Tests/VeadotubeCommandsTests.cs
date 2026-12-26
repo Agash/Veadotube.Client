@@ -7,10 +7,13 @@ public sealed class VeadotubeCommandsTests(TestContext testContext)
 
     [TestMethod]
     [Timeout(30_000, CooperativeCancellation = true)]
-    public async Task Run_SendsEachWordAsDocumentedAsync()
+    [DataRow(false, DisplayName = "The result header is as documented")]
+    [DataRow(true, DisplayName = "The result header is the wrong way round")]
+    public async Task Run_SendsEachWordAsDocumentedAsync(bool swaps)
     {
         await using FakeVeadotube app = await FakeVeadotube.StartAsync(Ct);
-        app.CommandAnswer = ("Success", "boolean mini\nstateEvents mini\n");
+        app.SwapsResults = swaps;
+        app.CommandAnswer = (true, "boolean mini\nstateEvents mini\n");
         using HttpClient http = new();
 
         string answer = await new VeadotubeCommands(http, app.Endpoint).RunAsync(
@@ -27,10 +30,13 @@ public sealed class VeadotubeCommandsTests(TestContext testContext)
 
     [TestMethod]
     [Timeout(30_000, CooperativeCancellation = true)]
-    public async Task Run_WhatVeadotubeRefuses_ThrowsAsync()
+    [DataRow(false, DisplayName = "The result header is as documented")]
+    [DataRow(true, DisplayName = "The result header is the wrong way round")]
+    public async Task Run_WhatVeadotubeRefuses_ThrowsAsync(bool swaps)
     {
         await using FakeVeadotube app = await FakeVeadotube.StartAsync(Ct);
-        app.CommandAnswer = ("Error", "unknown channel");
+        app.SwapsResults = swaps;
+        app.CommandAnswer = (false, "unknown channel");
         using HttpClient http = new();
 
         VeadotubeException error = await Assert.ThrowsExactlyAsync<VeadotubeException>(() =>

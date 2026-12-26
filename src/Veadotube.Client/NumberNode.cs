@@ -23,15 +23,7 @@ public sealed class NumberNode
     public Task<VeadotubeNumber?> GetAsync(CancellationToken ct = default)
     {
         VeadotubeSession session = _client.Session;
-        return session.AskAsync(
-            session.Numbers,
-            VeadotubeNodeTypes.Number,
-            Id,
-            Id,
-            new("get"),
-            VeadotubeJsonContext.Default.NodeCommand,
-            ct
-        );
+        return session.AskOptionalAsync(session.Numbers, VeadotubeNodeTypes.Number, Id, ct);
     }
 
     /// <summary>Sets its number.</summary>
@@ -68,7 +60,7 @@ public sealed class NumberNode
     /// <summary>Follows its number.</summary>
     /// <param name="changed">
     /// Gets the number whenever veadotube sends it, also as the answer to <see cref="GetAsync"/>. The next message waits
-    /// until it returns.
+    /// until it returns. veadotube does not tell when the number is taken away.
     /// </param>
     /// <param name="ct">Cancels the start.</param>
     /// <returns>Ends the following when it is disposed. The end of the connection ends it too.</returns>
