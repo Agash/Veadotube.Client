@@ -1,28 +1,31 @@
 namespace Veadotube.Client;
 
-/// <summary>Configuration for a <see cref="VeadotubeClient"/>.</summary>
+/// <summary>Where veadotube listens, and how long to wait for it.</summary>
 public sealed class VeadotubeClientOptions
 {
     /// <summary>
-    /// WebSocket endpoint. Typically of the form <c>ws://&lt;host&gt;:&lt;port&gt;?n=&lt;client-name&gt;</c>.
-    /// Discover the host/port via <see cref="Discovery.VeadotubeInstanceDiscovery"/> or set explicitly.
+    /// Gets or sets the address of veadotube's WebSocket server. <see cref="VeadotubeInstances"/> finds the one of a
+    /// veadotube on this computer.
     /// </summary>
     public Uri Endpoint { get; set; } = new("ws://127.0.0.1:2424");
 
-    /// <summary>The name veadotube shows for this client; it refuses a client without one. A name in <see cref="Endpoint"/> wins.</summary>
+    /// <summary>
+    /// Gets or sets the name veadotube lists this program under. It refuses a client without a name. A name in
+    /// <see cref="Endpoint"/> (<c>?n=</c>) goes first.
+    /// </summary>
     public string ClientName { get; set; } = "Veadotube.Client";
 
-    /// <summary>How long to wait for the response to a single request before timing out.</summary>
+    /// <summary>Gets or sets how long a request waits for its answer.</summary>
     public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>Buffer size for the receive loop (bytes). Increase for very large messages (e.g. thumbnails).</summary>
-    public int ReceiveBufferSize { get; set; } = 64 * 1024;
+    /// <summary>Gets or sets the clock the timeouts run on.</summary>
+    public TimeProvider TimeProvider { get; set; } = TimeProvider.System;
 
     internal Uri NamedEndpoint
     {
         get
         {
-            const string Name = VeadotubeApi.NameQueryParameter + "=";
+            const string Name = "n=";
             string query = Endpoint.Query.TrimStart('?');
             return query.Split('&').Any(static p => p.StartsWith(Name, StringComparison.Ordinal))
                 ? Endpoint

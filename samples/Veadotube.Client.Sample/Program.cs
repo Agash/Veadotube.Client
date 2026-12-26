@@ -1,185 +1,66 @@
-using Spectre.Console;
 using Veadotube.Client;
-using Veadotube.Client.Discovery;
-using Veadotube.Client.Events;
-using Veadotube.Client.Messages;
 
-AnsiConsole.Write(new FigletText("veadotube").Color(Color.HotPink));
-AnsiConsole.MarkupLine("[grey]Interactive sample for Veadotube.Client[/]");
-
-// 1. Discovery
-IReadOnlyList<VeadotubeInstanceInfo> instances = VeadotubeInstanceDiscovery.Enumerate();
-if (instances.Count == 0)
+// Veadotube.Client.Sample               shows the states of the running veadotube mini, then prints each change
+// Veadotube.Client.Sample <state id>    shows a state for three seconds first
+using CancellationTokenSource stop = new();
+Console.CancelKeyPress += (_, e) =>
 {
-    AnsiConsole.MarkupLine(
-        "[red]No live veadotube instances found.[/] Open veadotube mini and try again."
-    );
-    return;
-}
+    e.Cancel = true;
+    stop.Cancel();
+};
 
-VeadotubeInstanceInfo instance =
-    instances.Count == 1
-        ? instances[0]
-        : AnsiConsole.Prompt(
-            new SelectionPrompt<VeadotubeInstanceInfo>()
-                .Title("Pick a veadotube instance:")
-                .UseConverter(i => $"{i.Name} [{i.Id}] @ {i.Server}")
-                .AddChoices(instances)
-        );
-
-AnsiConsole.MarkupLine(
-    $"[green]Connecting[/] to {instance.WebSocketEndpoint("Veadotube.Client.Sample")}"
-);
-
-await using VeadotubeClient client = new(
-    new VeadotubeClientOptions { Endpoint = instance.WebSocketEndpoint("Veadotube.Client.Sample") }
-);
-
-client.Disconnected += (_, _) => AnsiConsole.MarkupLine("[yellow]disconnected[/]");
-client.Events.On<StateChangedEventPayload>(p =>
-    AnsiConsole.MarkupLine($"[cyan]state changed:[/] {p.State ?? "(empty)"}")
-);
-client.Events.On<BooleanChangedEventPayload>(p =>
-    AnsiConsole.MarkupLine($"[cyan]boolean changed:[/] {p.Value?.ToString() ?? "(unset)"}")
-);
-client.Events.On<NumberChangedEventPayload>(p =>
-    AnsiConsole.MarkupLine($"[cyan]number changed:[/] {p.Value}")
-);
-client.Events.On<NodeListChangedEventPayload>(p =>
-    AnsiConsole.MarkupLine($"[cyan]node list changed:[/] {p.Entries.Count} entries")
-);
-
-await client.ConnectAsync();
-AnsiConsole.MarkupLine("[green]connected[/]");
-
-InstanceInfoResponse info = await client.GetInstanceInfoAsync();
-AnsiConsole.MarkupLine($"  name: {info.Name}, version: {info.Version}, language: {info.Language}");
-
-NodeListResponse nodes = await client.GetNodesAsync();
-Table nodeTable = new Table().AddColumns("Type", "Id", "Name");
-foreach (NodeListEntry entry in nodes.Entries)
-    nodeTable.AddRow(entry.Type, entry.Id, entry.Name);
-AnsiConsole.Write(nodeTable);
-
-while (true)
+try
 {
-    string choice = AnsiConsole.Prompt(
-        new SelectionPrompt<string>()
-            .Title("Action?")
-            .AddChoices(
-                "List states",
-                "Peek state",
-                "Push state",
-                "Pop",
-                "Toggle state",
-                "Clear stack",
-                "Toggle push-to-talk",
-                "Listen to a node",
-                "Quit"
-            )
-    );
-
-    try
+    VeadotubeInstance? running = await new VeadotubeInstances().FindAsync(ct: stop.Token);
+    if (running is not { Endpoint: { } endpoint })
     {
-        switch (choice)
-        {
-            case "List states":
-            {
-                NodeListEntry node = PickStateNode(nodes);
-                StateListResponse list = await client.States(node.Id).ListAsync();
-                foreach (StateInfo s in list.States)
-                    AnsiConsole.MarkupLine($"  [yellow]{s.Id}[/] — {s.Name}");
-                break;
-            }
-            case "Peek state":
-            {
-                NodeListEntry node = PickStateNode(nodes);
-                StatePeekResponse peek = await client.States(node.Id).PeekAsync();
-                AnsiConsole.MarkupLine($"  current: [yellow]{peek.State ?? "(empty)"}[/]");
-                break;
-            }
-            case "Push state":
-            {
-                NodeListEntry node = PickStateNode(nodes);
-                string id = AnsiConsole.Ask<string>("state id?");
-                await client.States(node.Id).PushAsync(id);
-                AnsiConsole.MarkupLine("[green]sent[/]");
-                break;
-            }
-            case "Pop":
-            {
-                NodeListEntry node = PickStateNode(nodes);
-                await client.States(node.Id).PopAsync();
-                AnsiConsole.MarkupLine("[green]sent[/]");
-                break;
-            }
-            case "Toggle state":
-            {
-                NodeListEntry node = PickStateNode(nodes);
-                string id = AnsiConsole.Ask<string>("state id?");
-                await client.States(node.Id).ToggleAsync(id);
-                AnsiConsole.MarkupLine("[green]sent[/]");
-                break;
-            }
-            case "Clear stack":
-            {
-                NodeListEntry node = PickStateNode(nodes);
-                await client.States(node.Id).ClearAsync();
-                AnsiConsole.MarkupLine("[green]sent[/]");
-                break;
-            }
-            case "Toggle push-to-talk":
-            {
-                NodeListEntry node = PickBooleanNode(nodes);
-                await client.Boolean(node.Id).ToggleAsync();
-                AnsiConsole.MarkupLine("[green]sent[/]");
-                break;
-            }
-            case "Listen to a node":
-            {
-                NodeListEntry node = AnsiConsole.Prompt(
-                    new SelectionPrompt<NodeListEntry>()
-                        .Title("which node?")
-                        .UseConverter(n => $"{n.Type} {n.Id}")
-                        .AddChoices(nodes.Entries)
-                );
-                Task listenTask = node.Type switch
-                {
-                    "stateEvents" => client.States(node.Id).ListenAsync("sample"),
-                    "boolean" => client.Boolean(node.Id).ListenAsync("sample"),
-                    "number" => client.Number(node.Id).ListenAsync("sample"),
-                    _ => Task.CompletedTask,
-                };
-                await listenTask;
-                AnsiConsole.MarkupLine("[green]subscribed[/]");
-                break;
-            }
-            case "Quit":
-                return;
-        }
+        await Console.Error.WriteLineAsync("No veadotube is running with its WebSocket server on.");
+        return 1;
     }
-    catch (Exception ex)
+
+    Console.WriteLine($"{running.Name} {running.Version} at {endpoint.Authority}");
+    await using VeadotubeClient veadotube = new(
+        new() { Endpoint = endpoint, ClientName = "Veadotube.Client sample" }
+    );
+    TaskCompletionSource ended = new();
+    veadotube.Disconnected += (_, _) => ended.TrySetResult();
+    await veadotube.ConnectAsync(stop.Token);
+    foreach (VeadotubeNodeInfo node in await veadotube.GetNodesAsync(stop.Token))
     {
-        AnsiConsole.MarkupLine($"[red]error:[/] {ex.Message}");
+        Console.WriteLine($"{node.Type} {node.Id}: {node.Name}");
     }
+
+    StatesNode avatar = veadotube.States();
+    foreach (VeadotubeState state in await avatar.ListAsync(stop.Token))
+    {
+        Console.WriteLine($"State {state.Id}: {state.Name}");
+    }
+
+    await using IAsyncDisposable states = await avatar.WatchAsync(
+        state => Console.WriteLine($"Shows {state ?? "nothing"}"),
+        stop.Token
+    );
+    await using IAsyncDisposable talk = await veadotube
+        .Boolean()
+        .WatchAsync(value => Console.WriteLine($"Push-to-talk {value}"), stop.Token);
+    if (args is [string stateId])
+    {
+        await avatar.PushAsync(stateId, stop.Token);
+        await Task.Delay(TimeSpan.FromSeconds(3), TimeProvider.System, stop.Token);
+        await avatar.PopAsync(stateId, stop.Token);
+    }
+
+    Console.WriteLine("Ctrl+C stops.");
+    await ended.Task.WaitAsync(stop.Token);
+}
+catch (VeadotubeException ex)
+{
+    await Console.Error.WriteLineAsync(ex.Message);
+    return 1;
+}
+catch (OperationCanceledException)
+{
+    // Ctrl+C ends the sample.
 }
 
-static NodeListEntry PickStateNode(NodeListResponse nodes)
-{
-    return AnsiConsole.Prompt(
-        new SelectionPrompt<NodeListEntry>()
-            .Title("which stateEvents node?")
-            .UseConverter(n => $"{n.Type} {n.Id}")
-            .AddChoices(nodes.Entries.Where(e => e.Type == "stateEvents"))
-    );
-}
-
-static NodeListEntry PickBooleanNode(NodeListResponse nodes)
-{
-    return AnsiConsole.Prompt(
-        new SelectionPrompt<NodeListEntry>()
-            .Title("which boolean node?")
-            .UseConverter(n => $"{n.Type} {n.Id}")
-            .AddChoices(nodes.Entries.Where(e => e.Type == "boolean"))
-    );
-}
+return 0;

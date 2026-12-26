@@ -1,24 +1,21 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
     <IsPackable>true</IsPackable>
     <IsAotCompatible>true</IsAotCompatible>
-    <IsTrimmable>true</IsTrimmable>
     <PackageId>Veadotube.Client.DependencyInjection</PackageId>
     <Title>Veadotube.Client.DependencyInjection</Title>
-    <Description>DI extensions for Veadotube.Client. Registers the client and its options in Microsoft.Extensions.DependencyInjection.</Description>
-    <PackageTags>veadotube;client;di;ioc</PackageTags>
-    <MinVerTagPrefix>v</MinVerTagPrefix>
-    <EmbedUntrackedSources>true</EmbedUntrackedSources>
-    <!-- DI extension methods live in the consumer-facing Veadotube.Client namespace by convention. -->
-    <NoWarn>$(NoWarn);IDE0130</NoWarn>
+    <Description>Registers the client of veadotube with Microsoft.Extensions.DependencyInjection.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Veadotube.Client\Veadotube.Client.csproj" />
+    <PackageReference Include="DotNet.ReproducibleBuilds" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="MinVer" PrivateAssets="all" />
-    <PackageReference Include="DotNet.ReproducibleBuilds" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Veadotube.Client/Veadotube.Client.csproj" />
   </ItemGroup>
 </Project>

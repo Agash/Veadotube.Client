@@ -1,4 +1,4 @@
-﻿<Project>
+<Project>
   <PropertyGroup>
     <!-- Reproducibility is delegated to DotNet.ReproducibleBuilds rather than restated here.
          It sets DebugType to embedded (so the portable PDB with its Source Link map travels
@@ -6,13 +6,16 @@
          ContinuousIntegrationBuild for every CI provider it recognises, and publishes the
          repository URL, branch and commit into the nuspec. Source Link itself ships in the
          SDK. Deterministic is already the SDK default. -->
-    <LangVersion>15.0</LangVersion>
+    <!-- C# 15 with its memory safety rules, which are a preview feature: every unsafe operation is marked where it
+         happens. The library has none; the JSON source generator marks its own and needs AllowUnsafeBlocks. -->
+    <LangVersion>preview</LangVersion>
+    <Features>$(Features);updated-memory-safety-rules</Features>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest</AnalysisLevel>
-    <AnalysisMode>Recommended</AnalysisMode>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Authors>Agash</Authors>
     <Company>Agash</Company>
     <Copyright>Copyright (c) Agash 2026</Copyright>
@@ -20,25 +23,18 @@
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/Agash/Veadotube.Client</RepositoryUrl>
+    <PackageTags>veadotube;pngtuber;vtuber;avatar;websocket;streaming;aot;nativeaot</PackageTags>
     <PackageProjectUrl>https://github.com/Agash/Veadotube.Client</PackageProjectUrl>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <WarningsAsErrors Condition="'$(IsPackable)' == 'true'"
-      >$(WarningsAsErrors);CS1591</WarningsAsErrors>
-  </PropertyGroup>
-
-  <!-- Directory.Build.props is evaluated before per-project IsPackable is set, so condition the
-       pack-only properties at the ItemGroup / inner-Target level instead. -->
-  <PropertyGroup>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <EnableStrictModeForCompatibleFrameworksInPackage>true</EnableStrictModeForCompatibleFrameworksInPackage>
+    <EnableStrictModeForCompatibleTfms>true</EnableStrictModeForCompatibleTfms>
+    <ApiCompatEnableRuleAttributesMustMatch>true</ApiCompatEnableRuleAttributesMustMatch>
+    <ApiCompatEnableRuleCannotChangeParameterName>true</ApiCompatEnableRuleCannotChangeParameterName>
+    <MinVerTagPrefix>v</MinVerTagPrefix>
   </PropertyGroup>
-
-  <ItemGroup>
-    <None
-      Include="$(MSBuildThisFileDirectory)README.md"
-      Pack="true"
-      PackagePath="\"
-      Visible="false"
-      Condition="Exists('$(MSBuildThisFileDirectory)README.md')"
-    />
-  </ItemGroup>
 </Project>
