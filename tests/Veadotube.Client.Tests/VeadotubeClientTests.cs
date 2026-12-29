@@ -266,6 +266,12 @@ public sealed class VeadotubeClientTests(TestContext testContext)
             Ct
         );
         string listen = await app.ReceiveAsync(Ct);
+
+        // A key twice: neither of the two values is passed on.
+        await app.SendAsync(
+            FakeVeadotube.Payload(States, "mini", """{"event":"peek","state":"a","state":"b"}"""),
+            Ct
+        );
         await app.SendAsync(
             FakeVeadotube.Payload(States, "mini", """{"event":"peek","state":"awake"}"""),
             Ct
